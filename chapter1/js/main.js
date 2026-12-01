@@ -1,0 +1,417 @@
+(function () {
+  'use strict';
+
+  var C = window.MIUU || {};
+  var $ = function (s, el) { return (el || document).querySelector(s); };
+  var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var isSmall = window.innerWidth < 600;
+
+  function get(path) {
+    return path.split('.').reduce(function (o, k) { return o == null ? undefined : o[k]; }, C);
+  }
+
+  /* ---------- Đổ chữ từ config ---------- */
+  $$('[data-bind]').forEach(function (el) {
+    var v = get(el.getAttribute('data-bind'));
+    if (v != null && v !== '') el.textContent = v;
+  });
+  $$('.bubble').forEach(function (el) { el.setAttribute('data-text', el.textContent.trim()); });
+  if (C.nickname) document.title = 'Happy Birthday ' + C.nickname + ' – ' + (C.age || 2) + ' tuổi';
+
+  /* ---------- Ảnh ---------- */
+  function placeholder(name) {
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500"><rect width="400" height="500" fill="#fde8ef"/>' +
+      '<text x="200" y="250" text-anchor="middle" font-family="Arial" font-size="20" fill="#d2527f">' + name + '</text></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+  function setImg(img, src) {
+    if (!img) return;
+    var name = String(src || '').split('/').pop() || 'chưa có ảnh';
+    img.decoding = 'async';
+    img.addEventListener('error', function onErr() { img.removeEventListener('error', onErr); img.src = placeholder(name); });
+    img.src = src || placeholder(name);
+  }
+  var P = C.photos || {};
+  setImg($('#img-hero'), P.hero);
+  setImg($('#img-about'), P.about);
+  setImg($('#img-hobby'), P.hobby);
+  setImg($('#img-love'), P.love);
+
+  /* ---------- Hiện dần khi cuộn ---------- */
+  var revealIO = null;
+  function observe(el) {
+    if (revealIO) revealIO.observe(el);
+    else if (reduceMotion || !('IntersectionObserver' in window)) el.classList.add('is-in');
+  }
+  function startReveal() {
+    var items = $$('[data-reveal]');
+    if (reduceMotion || !('IntersectionObserver' in window)) {
+      items.forEach(function (el) { el.classList.add('is-in'); });
+      return;
+    }
+    revealIO = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add('is-in'); revealIO.unobserve(e.target); }
+      });
+    }, { threshold: 0.1, rootMargin: '0px 0px -5% 0px' });
+    items.forEach(function (el) { revealIO.observe(el); });
+  }
+
+  /* ============================================================
+     ALBUM
+     ============================================================ */
+  var A = (C.album || []).slice();
+  var DRIVE = 'https://lh3.googleusercontent.com/d/';
+  function fullSrc(it) { return it.src || (DRIVE + it.id + '=w1600'); }
+  function thumbSrc(it) { return it.thumb || (it.src ? it.src : DRIVE + it.id + '=w600'); }
+  function hasTag(it, t) { return t === 'all' || (' ' + (it.tags || '') + ' ').indexOf(' ' + t + ' ') > -1; }
+
+  var gallery = $('#gallery'), chipsEl = $('#chips'), moreBtn = $('#more-btn');
+  var PAGE = isSmall ? 12 : 16;
+  var filter = 'all', view = [], lbSource = [], offset = 0, shown = 0;
+
+  if (!A.length) {
+    $('#album').style.display = 'none';
+  } else {
+    // Ảnh bìa = ảnh đầu tiên
+    var first = A[0];
+    setImg($('#cover-img'), fullSrc(first));
+    $('#cover-img').alt = first.caption || '';
+    $('#cover-bg').style.backgroundImage = 'url("' + thumbSrc(first) + '")';
+    $('#cover-cap').textContent = first.caption || '';
+    $('#album-count').textContent = A.length;
+    $('#album-cover').addEventListener('click', function () { openLightbox(A, 0, true); });
+
+    // Bộ lọc
+    (C.albumFilters || [{ id: 'all', label: 'Tất cả' }]).forEach(function (f) {
+      var n = A.filter(function (it) { return hasTag(it, f.id); }).length;
+      if (!n) return;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip' + (f.id === 'all' ? ' is-active' : '');
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', f.id === 'all' ? 'true' : 'false');
+      b.innerHTML = '<b></b><span></span>';
+      b.children[0].textContent = f.label;
+      b.children[1].textContent = n;
+      b.addEventListener('click', function () {
+        if (filter === f.id) return;
+        filter = f.id;
+        $$('.chip', chipsEl).forEach(function (c) { c.classList.toggle('is-active', c === b); c.setAttribute('aria-selected', c === b ? 'true' : 'false'); });
+        gallery.classList.add('is-switching');
+        setTimeout(function () { build(); gallery.classList.remove('is-switching'); }, reduceMotion ? 0 : 320);
+      });
+      chipsEl.appendChild(b);
+    });
+
+    build();
+    moreBtn.addEventListener('click', function () { renderMore(); });
+  }
+
+  function build() {
+    lbSource = A.filter(function (it) { return hasTag(it, filter); });
+    // Ở chế độ "Tất cả", ảnh đầu tiên đã nằm ở ảnh bìa nên lưới bắt đầu từ ảnh 2
+    offset = (filter === 'all') ? 1 : 0;
+    view = lbSource.slice(offset);
+    gallery.innerHTML = '';
+    shown = 0;
+    renderMore();
+  }
+
+  function renderMore() {
+    var cols = window.innerWidth >= 1200 ? 5 : window.innerWidth >= 900 ? 4 : window.innerWidth >= 600 ? 3 : 2;
+    var end = Math.min(shown + PAGE, view.length);
+    for (var i = shown; i < end; i++) gallery.appendChild(makeTile(view[i], i, i - shown, cols));
+    shown = end;
+    var left = view.length - shown;
+    moreBtn.hidden = left <= 0;
+    $('#more-left').textContent = left;
+  }
+
+  function makeTile(it, i, k, cols) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tile';
+    b.setAttribute('data-reveal', '');
+    b.setAttribute('aria-label', 'Xem ảnh: ' + (it.caption || ('ảnh ' + (i + 1))));
+    var r = Math.min(Math.max(it.ratio || 0.75, 0.56), 1.4);
+    b.style.aspectRatio = String(r);
+    b.style.setProperty('--d', ((k % cols) * 0.08) + 's');
+    b.innerHTML = '<img alt="" loading="lazy"><span class="tile__shade"></span>' +
+      '<span class="tile__heart"><svg><use href="#i-heart"/></svg></span>' +
+      (it.caption ? '<span class="tile__cap"></span>' : '');
+    var img = $('img', b);
+    img.addEventListener('load', function () { img.classList.add('is-loaded'); });
+    img.addEventListener('error', function () { img.classList.add('is-loaded'); });
+    setImg(img, thumbSrc(it));
+    if (it.caption) $('.tile__cap', b).textContent = it.caption;
+    b.addEventListener('click', function () { openLightbox(lbSource, i + offset, false); });
+    observe(b);
+    return b;
+  }
+
+  /* ============================================================
+     LIGHTBOX + TRÌNH CHIẾU
+     ============================================================ */
+  var lb = $('#lightbox'), lbImg = $('#lightbox-img'), lbCap = $('#lightbox-cap'), lbCount = $('#lightbox-count');
+  var lbBg = $('#lightbox-bg'), lbThumbs = $('#lightbox-thumbs'), lbProg = $('#lightbox-progress'), lbPlay = $('#lightbox-play');
+  var list = [], idx = 0, isOpen = false, playing = false, raf = 0, t0 = 0, swapTimer = 0;
+  var DURATION = 4200;
+
+  function buildThumbs() {
+    lbThumbs.innerHTML = '';
+    list.forEach(function (it, i) {
+      var t = document.createElement('button');
+      t.type = 'button';
+      t.setAttribute('aria-label', 'Ảnh ' + (i + 1));
+      t.innerHTML = '<img alt="" loading="lazy">';
+      $('img', t).src = thumbSrc(it);
+      t.addEventListener('click', function () { go(i); });
+      lbThumbs.appendChild(t);
+    });
+  }
+
+  function show(i, instant) {
+    idx = (i + list.length) % list.length;
+    var it = list[idx];
+    lbCount.textContent = (idx + 1) + ' / ' + list.length;
+    lbCap.textContent = it.caption || '';
+    lbBg.style.backgroundImage = 'url("' + thumbSrc(it) + '")';
+    clearTimeout(swapTimer);
+    function swap() {
+      lbImg.onload = function () { lbImg.classList.remove('is-fading'); };
+      lbImg.onerror = lbImg.onload;
+      lbImg.src = fullSrc(it);
+      lbImg.alt = it.caption || '';
+      if (lbImg.complete) lbImg.classList.remove('is-fading');
+    }
+    if (instant || reduceMotion) swap();
+    else { lbImg.classList.add('is-fading'); swapTimer = setTimeout(swap, 280); }
+
+    $$('button', lbThumbs).forEach(function (b, k) { b.classList.toggle('is-active', k === idx); });
+    var cur = lbThumbs.children[idx];
+    if (cur) {
+      var left = cur.offsetLeft - lbThumbs.clientWidth / 2 + cur.offsetWidth / 2;
+      if (lbThumbs.scrollTo) lbThumbs.scrollTo({ left: left, behavior: instant ? 'auto' : 'smooth' });
+      else lbThumbs.scrollLeft = left;
+    }
+    // tải trước ảnh kế tiếp
+    var nx = list[(idx + 1) % list.length];
+    if (nx) { var pre = new Image(); pre.src = fullSrc(nx); }
+    t0 = performance.now();
+  }
+  function go(i) { show(i, false); }
+
+  function openLightbox(source, i, autoplay) {
+    list = source.slice();
+    buildThumbs();
+    show(i, true);
+    isOpen = true;
+    lb.classList.add('is-open');
+    lb.setAttribute('aria-hidden', 'false');
+    document.documentElement.style.overflow = 'hidden';
+    if (autoplay && !reduceMotion) startPlay(); else stopPlay();
+  }
+  function closeLightbox() {
+    isOpen = false;
+    stopPlay();
+    lb.classList.remove('is-open');
+    lb.setAttribute('aria-hidden', 'true');
+    document.documentElement.style.overflow = '';
+  }
+
+  function tick(now) {
+    if (!playing) return;
+    var p = Math.min((now - t0) / DURATION, 1);
+    lbProg.style.width = (p * 100) + '%';
+    if (p >= 1) go(idx + 1);
+    raf = requestAnimationFrame(tick);
+  }
+  function startPlay() {
+    playing = true; t0 = performance.now();
+    lbPlay.classList.add('is-on'); lbPlay.setAttribute('aria-label', 'Tạm dừng trình chiếu');
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(tick);
+  }
+  function stopPlay() {
+    playing = false; cancelAnimationFrame(raf);
+    lbProg.style.width = '0';
+    lbPlay.classList.remove('is-on'); lbPlay.setAttribute('aria-label', 'Trình chiếu');
+  }
+
+  lbPlay.addEventListener('click', function () { playing ? stopPlay() : startPlay(); });
+  $('.lightbox__close', lb).addEventListener('click', closeLightbox);
+  $('.lightbox__nav--next', lb).addEventListener('click', function () { go(idx + 1); });
+  $('.lightbox__nav--prev', lb).addEventListener('click', function () { go(idx - 1); });
+  $('#lightbox-stage').addEventListener('click', function (e) {
+    if (e.target.id === 'lightbox-stage' || e.target.classList.contains('lightbox__fig')) closeLightbox();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (!isOpen) return;
+    if (e.key === 'Escape') closeLightbox();
+    else if (e.key === 'ArrowRight') go(idx + 1);
+    else if (e.key === 'ArrowLeft') go(idx - 1);
+    else if (e.key === ' ') { e.preventDefault(); playing ? stopPlay() : startPlay(); }
+  });
+  var sx = 0, sy = 0;
+  var stage = $('#lightbox-stage');
+  stage.addEventListener('touchstart', function (e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  stage.addEventListener('touchend', function (e) {
+    var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) go(idx + (dx < 0 ? 1 : -1));
+    else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) closeLightbox();
+  }, { passive: true });
+
+  /* ---------- Thanh điều hướng: đánh dấu mục đang xem ---------- */
+  (function navSpy() {
+    var links = $$('.nav__link');
+    if (!('IntersectionObserver' in window)) return;
+    var map = {};
+    links.forEach(function (a) { map[a.getAttribute('href').slice(1)] = a; });
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        var id = e.target.id === 'thanks' ? 'love' : e.target.id;
+        links.forEach(function (a) { a.classList.toggle('is-active', a === map[id]); });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px' });
+    ['home', 'about', 'love', 'album', 'thanks'].forEach(function (id) { var s = document.getElementById(id); if (s) io.observe(s); });
+  })();
+
+  /* ---------- Tim & sao trôi nhẹ ---------- */
+  (function buildSky() {
+    if (reduceMotion) return;
+    var sky = $('#sky');
+    var kinds = ['i-heart', 'i-sparkle', 'i-heart-line', 'i-star'];
+    var colors = ['#f6a9c1', '#f5c451', '#f290b1', '#fbd3e0', '#e7c9f2'];
+    var count = isSmall ? 7 : 11;
+    for (var i = 0; i < count; i++) {
+      var s = 10 + Math.random() * 10;
+      var p = document.createElement('div');
+      p.className = 'sky__p';
+      p.style.left = (3 + Math.random() * 94) + '%';
+      p.style.width = p.style.height = s + 'px';
+      p.style.opacity = (0.35 + Math.random() * 0.3).toFixed(2);
+      var dur = 22 + Math.random() * 18;
+      p.style.animationDuration = dur + 's';
+      p.style.animationDelay = (-Math.random() * dur) + 's';
+      p.innerHTML = '<svg style="color:' + colors[i % colors.length] + ';animation-delay:' + (-Math.random() * 6).toFixed(1) + 's"><use href="#' + kinds[i % kinds.length] + '"/></svg>';
+      sky.appendChild(p);
+    }
+  })();
+
+  /* ============================================================
+     NHẠC NỀN – "Câu chuyện của mẹ"
+     ============================================================ */
+  var audio = null, musicWrap = $('#music'), musicBtn = $('#music-btn'), chip = $('#music-chip'), chipTimer = 0, wantResume = false;
+  function showChip(ms) {
+    chip.classList.remove('is-hidden');
+    clearTimeout(chipTimer);
+    chipTimer = setTimeout(function () { chip.classList.add('is-hidden'); }, ms || 5000);
+  }
+  function fadeIn() {
+    if (!audio) return;
+    var target = 0.6, v = 0;
+    audio.volume = 0;
+    var iv = setInterval(function () {
+      v = Math.min(target, v + 0.03);
+      if (audio) audio.volume = v;
+      if (v >= target) clearInterval(iv);
+    }, 100);
+  }
+  function playMusic() {
+    if (!audio) return;
+    var p = audio.play();
+    if (p && p.catch) p.catch(function () {});
+  }
+  if (C.music) {
+    audio = new Audio();
+    audio.loop = true;
+    audio.preload = 'auto';
+    audio.addEventListener('error', function () { musicWrap.hidden = true; audio = null; });
+    audio.src = C.music;
+    $('#music-title').textContent = '♪ ' + (C.musicTitle || 'Nhạc nền');
+    musicWrap.hidden = false;
+    chip.classList.add('is-hidden');
+    musicBtn.addEventListener('click', function () {
+      if (!audio) return;
+      if (audio.paused) { playMusic(); } else { audio.pause(); }
+      showChip(3500);
+    });
+    audio.addEventListener('play', function () { musicWrap.classList.add('is-playing'); musicBtn.classList.add('is-playing'); });
+    audio.addEventListener('pause', function () { musicWrap.classList.remove('is-playing'); musicBtn.classList.remove('is-playing'); });
+    document.addEventListener('visibilitychange', function () {
+      if (!audio) return;
+      if (document.hidden && !audio.paused) { wantResume = true; audio.pause(); }
+      else if (!document.hidden && wantResume) { wantResume = false; playMusic(); }
+    });
+  }
+
+  /* ---------- Mở thiệp ---------- */
+  function heartBurst(x, y) {
+    if (reduceMotion) return;
+    for (var i = 0; i < 9; i++) {
+      var h = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      h.setAttribute('class', 'burst');
+      h.innerHTML = '<use href="#' + (i % 3 === 0 ? 'i-sparkle' : 'i-heart') + '"/>';
+      var ang = (-160 + i * 17.5) * Math.PI / 180;
+      var dist = 90 + Math.random() * 70;
+      h.style.left = (x - 9) + 'px';
+      h.style.top = (y - 9) + 'px';
+      h.style.setProperty('--x', Math.cos(ang) * dist + 'px');
+      h.style.setProperty('--y', (Math.sin(ang) * dist - 40) + 'px');
+      h.style.setProperty('--r', (Math.random() * 40 - 20) + 'deg');
+      h.style.color = ['#f290b1', '#f5c451', '#f6a9c1'][i % 3];
+      document.body.appendChild(h);
+      setTimeout(function (n) { return function () { n.remove(); }; }(h), 1900);
+    }
+  }
+
+  var intro = $('#intro');
+  $('#open-btn').addEventListener('click', function (e) {
+    var r = e.currentTarget.getBoundingClientRect();
+    heartBurst(r.left + r.width / 2, r.top + r.height / 2);
+    // phát nhạc ngay trong lần chạm (trình duyệt điện thoại yêu cầu)
+    if (audio) { playMusic(); fadeIn(); showChip(6000); }
+    setTimeout(function () {
+      intro.classList.add('is-leaving');
+      document.body.classList.remove('is-locked');
+      document.body.classList.add('is-open');
+      window.scrollTo(0, 0);
+      setTimeout(startReveal, 300);
+      setTimeout(function () { intro.style.display = 'none'; }, 1300);
+    }, reduceMotion ? 0 : 450);
+  });
+
+  /* ---------- Tự cuộn chậm ---------- */
+  (function autoScroll() {
+    var btn = $('#autoscroll-btn'), label = $('span', btn);
+    var on = false, raf2 = 0, pos = 0, last = 0, SPEED = 40;
+    function step(ts) {
+      if (!on) return;
+      var dt = last ? Math.min(ts - last, 50) : 16;
+      last = ts;
+      pos += SPEED * dt / 1000;
+      window.scrollTo(0, pos);
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) { stop(); return; }
+      raf2 = requestAnimationFrame(step);
+    }
+    function start() {
+      on = true; last = 0; pos = window.scrollY;
+      document.documentElement.style.scrollBehavior = 'auto';
+      btn.classList.add('is-on'); label.textContent = 'Đang tự cuộn';
+      raf2 = requestAnimationFrame(step);
+    }
+    function stop() {
+      on = false; cancelAnimationFrame(raf2);
+      document.documentElement.style.scrollBehavior = '';
+      btn.classList.remove('is-on'); label.textContent = 'Chạm để tự cuộn';
+    }
+    btn.addEventListener('click', function () { on ? stop() : start(); });
+    ['wheel', 'touchstart', 'keydown'].forEach(function (ev) {
+      window.addEventListener(ev, function (e) { if (on && !btn.contains(e.target)) stop(); }, { passive: true });
+    });
+    $$('.nav a, #album-cover, .tile, .more-btn').forEach(function (a) { a.addEventListener('click', function () { if (on) stop(); }); });
+    gallery && gallery.addEventListener('click', function () { if (on) stop(); });
+  })();
+})();
