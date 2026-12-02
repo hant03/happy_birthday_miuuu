@@ -6,7 +6,7 @@
      { id: "<ID>", caption: "Chú thích", tags: "be", ratio: 0.75 }
      tags: "be" (Bé Miuu) · "nha" (Cả nhà) · "sinhnhat" (Sinh nhật) · "dichoi" (Đi chơi)
      ratio = chiều rộng / chiều cao (ảnh dọc 3:4 là 0.75)
-   - Nhạc nền: chép file mp3 vào assets/music/ với tên cau-chuyen-cua-me.mp3
+   - Nhạc nền: xem mục music ở cuối file.
    ============================================================ */
 window.MIUU = {
   nickname: "Miuu",
@@ -112,6 +112,8 @@ window.MIUU = {
     sign: "Bố Mẹ yêu con thật nhiều!"
   },
 
-  music: "assets/music/cau-chuyen-cua-me.mp3",
-  musicTitle: "Câu chuyện của mẹ"
+  // Nhạc nền: MV chính thức "Câu Chuyện Của Mẹ" – kênh YouTube Bảo Thy Official.
+  // start = giây bắt đầu phát (đổi nếu muốn bỏ qua đoạn mở đầu MV).
+  // Muốn dùng file mp3 của riêng bạn: music: { src: "assets/music/ten-file.mp3", title: "..." }
+  music: { youtube: "KXfx666O-ME", start: 0, title: "Câu Chuyện Của Mẹ – Bảo Thy" }
 };
