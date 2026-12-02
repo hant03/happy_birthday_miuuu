@@ -112,8 +112,11 @@ window.MIUU = {
     sign: "Bố Mẹ yêu con thật nhiều!"
   },
 
-  // Nhạc nền: MV chính thức "Câu Chuyện Của Mẹ" – kênh YouTube Bảo Thy Official.
-  // start = giây bắt đầu phát (đổi nếu muốn bỏ qua đoạn mở đầu MV).
-  // Muốn dùng file mp3 của riêng bạn: music: { src: "assets/music/ten-file.mp3", title: "..." }
-  music: { youtube: "KXfx666O-ME", start: 0, title: "Câu Chuyện Của Mẹ – Bảo Thy" }
+  // Nhạc nền "Câu Chuyện Của Mẹ" – Bảo Thy.
+  // - drive: ID file mp3 trên Google Drive (đã chia sẻ "Bất kỳ ai có liên kết").
+  //   Có ID này thì nhạc phát ngầm khi mở thiệp, KHÔNG hiện khung video.
+  //   ID nằm trong link https://drive.google.com/file/d/<ID>/view
+  // - youtube: MV chính thức (kênh Bảo Thy Official), chỉ dùng khi chưa có mp3;
+  //   khung MV chỉ hiện khi khách chạm vào mèo.
+  music: { drive: "", youtube: "KXfx666O-ME", start: 0, title: "Câu Chuyện Của Mẹ – Bảo Thy" }
 };
