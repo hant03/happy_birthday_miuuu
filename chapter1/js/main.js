@@ -376,7 +376,7 @@
   var src = M.src || (M.drive ? 'https://drive.google.com/uc?export=download&id=' + M.drive : '');
   var AC = window.AudioContext || window.webkitAudioContext;
   var mode = src ? 'audio' : (M.box && AC ? 'box' : (M.youtube ? 'yt' : ''));
-  var yt = null, ytReady = false, wantPlay = false, audio = null;
+  var yt = null, ytReady = false, wantPlay = false, audio = null, audioWanted = false;
 
   /* ---------- Hộp nhạc ---------- */
   var box = (function () {
@@ -506,6 +506,7 @@
       openCard();
       if (ytReady) yt.playVideo(); else wantPlay = true;
     } else if (mode === 'audio' && audio) {
+      audioWanted = true;
       audio.volume = 0.05;
       var p = audio.play();
       if (p && p.catch) p.catch(function () {});
@@ -524,6 +525,7 @@
       closeCard();
       setPlaying(false);
     } else if (audio) {
+      audioWanted = false;
       audio.pause();
     }
   }
@@ -562,7 +564,12 @@
       audio = new Audio();
       audio.loop = true;
       audio.preload = 'auto';
-      audio.addEventListener('error', function () { tunes.hidden = true; audio = null; });
+      // chưa có / lỗi file nhạc → tự chuyển sang hộp nhạc
+      audio.addEventListener('error', function () {
+        audio = null;
+        if (M.box && AC) { mode = 'box'; if (audioWanted) box.play(); }
+        else tunes.hidden = true;
+      });
       audio.addEventListener('play', function () { setPlaying(true); });
       audio.addEventListener('pause', function () { setPlaying(false); });
       audio.src = src;
