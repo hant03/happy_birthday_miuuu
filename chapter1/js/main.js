@@ -278,26 +278,89 @@
     ['home', 'about', 'love', 'album', 'thanks'].forEach(function (id) { var s = document.getElementById(id); if (s) io.observe(s); });
   })();
 
-  /* ---------- Tim & sao trôi nhẹ ---------- */
+  /* ---------- Nền trôi nhẹ: tim, sao, bong bóng, bóng bay ---------- */
   (function buildSky() {
     if (reduceMotion) return;
     var sky = $('#sky');
-    var kinds = ['i-heart', 'i-sparkle', 'i-heart-line', 'i-star'];
-    var colors = ['#f6a9c1', '#f5c451', '#f290b1', '#fbd3e0', '#e7c9f2'];
-    var count = isSmall ? 7 : 11;
+    var kinds = ['i-heart', 'i-sparkle', 'bubble', 'i-star', 'i-balloon', 'i-heart-line', 'bubble', 'i-sparkle'];
+    var colors = ['#f6a9c1', '#f5c451', '#f290b1', '#fbd3e0', '#e7c9f2', '#bfe3d6'];
+    var count = isSmall ? 12 : 18;
     for (var i = 0; i < count; i++) {
-      var s = 10 + Math.random() * 10;
+      var k = kinds[i % kinds.length];
+      var s = k === 'i-balloon' ? 18 + Math.random() * 10 : k === 'bubble' ? 12 + Math.random() * 18 : 9 + Math.random() * 10;
       var p = document.createElement('div');
       p.className = 'sky__p';
       p.style.left = (3 + Math.random() * 94) + '%';
-      p.style.width = p.style.height = s + 'px';
-      p.style.opacity = (0.35 + Math.random() * 0.3).toFixed(2);
-      var dur = 22 + Math.random() * 18;
+      p.style.width = s + 'px';
+      p.style.height = (k === 'i-balloon' ? s * 1.75 : s) + 'px';
+      p.style.opacity = (0.35 + Math.random() * 0.35).toFixed(2);
+      var dur = (k === 'i-balloon' ? 34 : 20) + Math.random() * 18;
       p.style.animationDuration = dur + 's';
       p.style.animationDelay = (-Math.random() * dur) + 's';
-      p.innerHTML = '<svg style="color:' + colors[i % colors.length] + ';animation-delay:' + (-Math.random() * 6).toFixed(1) + 's"><use href="#' + kinds[i % kinds.length] + '"/></svg>';
+      var d = (-Math.random() * 6).toFixed(1);
+      p.innerHTML = k === 'bubble'
+        ? '<div class="sky__bubble" style="width:100%;height:100%;animation:sway 6s ease-in-out ' + d + 's infinite"></div>'
+        : '<svg style="color:' + colors[i % colors.length] + ';animation-delay:' + d + 's"><use href="#' + k + '"/></svg>';
       sky.appendChild(p);
     }
+  })();
+
+  /* ---------- Sao lấp lánh đầu trang ---------- */
+  (function stars() {
+    var st = $('.hero__stars');
+    if (!st || reduceMotion) return;
+    for (var j = 0; j < (isSmall ? 14 : 22); j++) {
+      var e = document.createElement('i'), z = (2 + Math.random() * 3).toFixed(1) + 'px';
+      e.style.left = (Math.random() * 100) + '%';
+      e.style.top = (Math.random() * 90) + '%';
+      e.style.width = e.style.height = z;
+      e.style.animationDelay = (-Math.random() * 3).toFixed(2) + 's';
+      e.style.animationDuration = (2.5 + Math.random() * 3).toFixed(2) + 's';
+      st.appendChild(e);
+    }
+  })();
+
+  /* ---------- Dây cờ sinh nhật ---------- */
+  (function bunting() {
+    var NS = 'http://www.w3.org/2000/svg', colors = ['#f7a1bd', '#f9d28a', '#bfe3d6', '#cbb8f0', '#fbd3e0'];
+    $$('[data-bunting]').forEach(function (box) {
+      var n = isSmall ? 9 : 15, svg = document.createElementNS(NS, 'svg'), str = '';
+      svg.setAttribute('viewBox', '0 0 400 46');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      str += '<path d="M-4 4 Q200 40 404 4" stroke="#e7b3c3" stroke-width="1.4" fill="none"/>';
+      for (var i = 1; i <= n; i++) {
+        var t = i / (n + 1), x = -4 + 408 * t, y = 4 + 72 * t * (1 - t);
+        str += '<path class="flag" style="animation-delay:' + (-i * 0.6).toFixed(1) + 's" d="M' + (x - 10).toFixed(1) + ' ' + y.toFixed(1) +
+          'L' + (x + 10).toFixed(1) + ' ' + y.toFixed(1) + 'L' + x.toFixed(1) + ' ' + (y + 20).toFixed(1) + 'Z" fill="' + colors[i % colors.length] + '"/>';
+      }
+      svg.innerHTML = str;
+      box.appendChild(svg);
+    });
+  })();
+
+  /* ---------- Chạm màn hình bung tim nhỏ ---------- */
+  (function tapFx() {
+    if (reduceMotion) return;
+    var last = 0, kinds = ['i-heart', 'i-sparkle', 'i-star'], colors = ['#f290b1', '#f5c451', '#cbb8f0', '#f6a9c1'];
+    document.addEventListener('pointerdown', function (e) {
+      var now = Date.now();
+      if (now - last < 250) return;
+      last = now;
+      for (var i = 0; i < 6; i++) {
+        var h = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        h.setAttribute('class', 'tap-fx');
+        h.innerHTML = '<use href="#' + kinds[i % 3] + '"/>';
+        var ang = Math.random() * Math.PI * 2, dist = 24 + Math.random() * 30;
+        h.style.left = (e.clientX - 7) + 'px';
+        h.style.top = (e.clientY - 7) + 'px';
+        h.style.setProperty('--x', Math.cos(ang) * dist + 'px');
+        h.style.setProperty('--y', (Math.sin(ang) * dist - 16) + 'px');
+        h.style.setProperty('--r', (Math.random() * 60 - 30) + 'deg');
+        h.style.color = colors[i % colors.length];
+        document.body.appendChild(h);
+        setTimeout(function (n) { return function () { n.remove(); }; }(h), 1000);
+      }
+    }, { passive: true });
   })();
 
   /* ============================================================
@@ -308,7 +371,9 @@
   var M = C.music || {};
   if (typeof M === 'string') M = { src: M };
   var tunes = $('#tunes'), cat = $('#cat-btn'), card = $('#tunes-card'), bubble = $('#cat-bubble');
-  var mode = M.youtube ? 'yt' : (M.src ? 'audio' : '');
+  // Ưu tiên file mp3 (phát ngầm, không hiện khung); không có thì dùng MV YouTube
+  var src = M.src || (M.drive ? 'https://drive.google.com/uc?export=download&id=' + M.drive : '');
+  var mode = src ? 'audio' : (M.youtube ? 'yt' : '');
   var yt = null, ytReady = false, wantPlay = false, audio = null;
 
   function setPlaying(p) {
@@ -325,8 +390,14 @@
       openCard();
       if (ytReady) yt.playVideo(); else wantPlay = true;
     } else if (mode === 'audio' && audio) {
+      audio.volume = 0.05;
       var p = audio.play();
       if (p && p.catch) p.catch(function () {});
+      var v = 0.05, iv = setInterval(function () {
+        v = Math.min(0.7, v + 0.05);
+        if (audio) audio.volume = v;
+        if (v >= 0.7) clearInterval(iv);
+      }, 120);
     }
   }
   function pauseMusic() {
@@ -373,7 +444,7 @@
       audio.addEventListener('error', function () { tunes.hidden = true; audio = null; });
       audio.addEventListener('play', function () { setPlaying(true); });
       audio.addEventListener('pause', function () { setPlaying(false); });
-      audio.src = M.src;
+      audio.src = src;
     }
   }
 
@@ -402,7 +473,9 @@
     var r = e.currentTarget.getBoundingClientRect();
     heartBurst(r.left + r.width / 2, r.top + r.height / 2);
     // phát nhạc ngay trong lần chạm (trình duyệt điện thoại yêu cầu)
-    if (mode) playMusic();
+    // mp3: phát ngay; MV YouTube: chỉ mở khi khách chạm mèo (không che màn hình)
+    if (mode === 'audio') playMusic();
+    else if (mode) { bubble.classList.remove('is-hidden'); setTimeout(hideBubble, 7000); }
     setTimeout(function () {
       intro.classList.add('is-leaving');
       document.body.classList.remove('is-locked');
