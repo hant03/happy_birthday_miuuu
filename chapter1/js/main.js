@@ -301,50 +301,80 @@
   })();
 
   /* ============================================================
-     NHẠC NỀN – "Câu chuyện của mẹ"
+     NHẠC NỀN – "Câu Chuyện Của Mẹ" (MV chính thức trên YouTube)
+     Mèo linh vật: chạm để phát / tạm dừng. Khi phát, khung MV nhỏ hiện
+     phía trên mèo (YouTube yêu cầu khung phát phải hiển thị).
      ============================================================ */
-  var audio = null, musicWrap = $('#music'), musicBtn = $('#music-btn'), chip = $('#music-chip'), chipTimer = 0, wantResume = false;
-  function showChip(ms) {
-    chip.classList.remove('is-hidden');
-    clearTimeout(chipTimer);
-    chipTimer = setTimeout(function () { chip.classList.add('is-hidden'); }, ms || 5000);
+  var M = C.music || {};
+  if (typeof M === 'string') M = { src: M };
+  var tunes = $('#tunes'), cat = $('#cat-btn'), card = $('#tunes-card'), bubble = $('#cat-bubble');
+  var mode = M.youtube ? 'yt' : (M.src ? 'audio' : '');
+  var yt = null, ytReady = false, wantPlay = false, audio = null;
+
+  function setPlaying(p) {
+    cat.classList.toggle('is-playing', p);
+    tunes.classList.toggle('is-playing', p);
+    cat.setAttribute('aria-pressed', p ? 'true' : 'false');
   }
-  function fadeIn() {
-    if (!audio) return;
-    var target = 0.6, v = 0;
-    audio.volume = 0;
-    var iv = setInterval(function () {
-      v = Math.min(target, v + 0.03);
-      if (audio) audio.volume = v;
-      if (v >= target) clearInterval(iv);
-    }, 100);
-  }
+  function hideBubble() { bubble.classList.add('is-hidden'); }
+  function openCard() { card.classList.add('is-open'); card.setAttribute('aria-hidden', 'false'); }
+  function closeCard() { card.classList.remove('is-open'); card.setAttribute('aria-hidden', 'true'); }
   function playMusic() {
-    if (!audio) return;
-    var p = audio.play();
-    if (p && p.catch) p.catch(function () {});
+    hideBubble();
+    if (mode === 'yt') {
+      openCard();
+      if (ytReady) yt.playVideo(); else wantPlay = true;
+    } else if (mode === 'audio' && audio) {
+      var p = audio.play();
+      if (p && p.catch) p.catch(function () {});
+    }
   }
-  if (C.music) {
-    audio = new Audio();
-    audio.loop = true;
-    audio.preload = 'auto';
-    audio.addEventListener('error', function () { musicWrap.hidden = true; audio = null; });
-    audio.src = C.music;
-    $('#music-title').textContent = '♪ ' + (C.musicTitle || 'Nhạc nền');
-    musicWrap.hidden = false;
-    chip.classList.add('is-hidden');
-    musicBtn.addEventListener('click', function () {
-      if (!audio) return;
-      if (audio.paused) { playMusic(); } else { audio.pause(); }
-      showChip(3500);
-    });
-    audio.addEventListener('play', function () { musicWrap.classList.add('is-playing'); musicBtn.classList.add('is-playing'); });
-    audio.addEventListener('pause', function () { musicWrap.classList.remove('is-playing'); musicBtn.classList.remove('is-playing'); });
-    document.addEventListener('visibilitychange', function () {
-      if (!audio) return;
-      if (document.hidden && !audio.paused) { wantResume = true; audio.pause(); }
-      else if (!document.hidden && wantResume) { wantResume = false; playMusic(); }
-    });
+  function pauseMusic() {
+    if (mode === 'yt') {
+      wantPlay = false;
+      if (ytReady) yt.pauseVideo();
+      closeCard();
+      setPlaying(false);
+    } else if (audio) {
+      audio.pause();
+    }
+  }
+  function isOn() { return mode === 'yt' ? card.classList.contains('is-open') : (audio && !audio.paused); }
+
+  if (mode) {
+    tunes.hidden = false;
+    $('#tunes-title').textContent = '♪ ' + (M.title || 'Nhạc nền');
+    setTimeout(hideBubble, 9000);
+    cat.addEventListener('click', function () { isOn() ? pauseMusic() : playMusic(); });
+    $('#tunes-min').addEventListener('click', pauseMusic);
+
+    if (mode === 'yt') {
+      window.onYouTubeIframeAPIReady = function () {
+        yt = new YT.Player('yt-player', {
+          width: 220, height: 200, videoId: M.youtube,
+          playerVars: { playsinline: 1, rel: 0, modestbranding: 1, start: M.start || 0 },
+          events: {
+            onReady: function () { ytReady = true; if (wantPlay) yt.playVideo(); },
+            onStateChange: function (e) {
+              if (e.data === 1) setPlaying(true);
+              else if (e.data === 2) setPlaying(false);
+              else if (e.data === 0) { yt.seekTo(M.start || 0); yt.playVideo(); }
+            }
+          }
+        });
+      };
+      var s = document.createElement('script');
+      s.src = 'https://www.youtube.com/iframe_api';
+      document.head.appendChild(s);
+    } else {
+      audio = new Audio();
+      audio.loop = true;
+      audio.preload = 'auto';
+      audio.addEventListener('error', function () { tunes.hidden = true; audio = null; });
+      audio.addEventListener('play', function () { setPlaying(true); });
+      audio.addEventListener('pause', function () { setPlaying(false); });
+      audio.src = M.src;
+    }
   }
 
   /* ---------- Mở thiệp ---------- */
@@ -372,7 +402,7 @@
     var r = e.currentTarget.getBoundingClientRect();
     heartBurst(r.left + r.width / 2, r.top + r.height / 2);
     // phát nhạc ngay trong lần chạm (trình duyệt điện thoại yêu cầu)
-    if (audio) { playMusic(); fadeIn(); showChip(6000); }
+    if (mode) playMusic();
     setTimeout(function () {
       intro.classList.add('is-leaving');
       document.body.classList.remove('is-locked');
