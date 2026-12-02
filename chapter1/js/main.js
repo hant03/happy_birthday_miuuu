@@ -364,17 +364,132 @@
   })();
 
   /* ============================================================
-     NHẠC NỀN – "Câu Chuyện Của Mẹ" (MV chính thức trên YouTube)
-     Mèo linh vật: chạm để phát / tạm dừng. Khi phát, khung MV nhỏ hiện
-     phía trên mèo (YouTube yêu cầu khung phát phải hiển thị).
+     NHẠC NỀN – Hộp nhạc tự chơi (Web Audio, không cần file nhạc)
+     Giai điệu "Happy Birthday" và "Twinkle Twinkle Little Star" đều là
+     nhạc dân gian / phạm vi công cộng → không vướng bản quyền.
+     Mèo linh vật: chạm để tạm dừng / phát tiếp.
+     (Vẫn hỗ trợ file mp3 – music.src/drive – hoặc MV YouTube – music.youtube.)
      ============================================================ */
   var M = C.music || {};
   if (typeof M === 'string') M = { src: M };
   var tunes = $('#tunes'), cat = $('#cat-btn'), card = $('#tunes-card'), bubble = $('#cat-bubble');
-  // Ưu tiên file mp3 (phát ngầm, không hiện khung); không có thì dùng MV YouTube
   var src = M.src || (M.drive ? 'https://drive.google.com/uc?export=download&id=' + M.drive : '');
-  var mode = src ? 'audio' : (M.youtube ? 'yt' : '');
+  var AC = window.AudioContext || window.webkitAudioContext;
+  var mode = src ? 'audio' : (M.box && AC ? 'box' : (M.youtube ? 'yt' : ''));
   var yt = null, ytReady = false, wantPlay = false, audio = null;
+
+  /* ---------- Hộp nhạc ---------- */
+  var box = (function () {
+    var ctx = null, master = null, timer = 0, on = false, userOff = false;
+    var events = [], idx = 0, loopStart = 0, loopLen = 0;
+    var NOTE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    function hz(n) { // "C5", "F#4"
+      var s = NOTE[n[0]] + (n[1] === '#' ? 1 : 0), o = +n[n.length - 1];
+      return 440 * Math.pow(2, (s + (o + 1) * 12 - 69) / 12);
+    }
+    var CH = { C: ['C3', 'E3', 'G3'], F: ['F2', 'A3', 'C4'], G: ['G2', 'B3', 'D4'] };
+    function song(mel, bars, beatsPerBar, pickup, bpm, t0, lift) {
+      var q = 60 / bpm, t = t0;
+      mel.forEach(function (m) {
+        events.push({ t: t, f: hz(m[0]) * lift, v: 0.32, d: 1.6 });
+        t += m[1] * q;
+      });
+      var b = t0 + pickup * q;
+      bars.forEach(function (c) {
+        var ch = CH[c];
+        events.push({ t: b, f: hz(ch[0]) * lift, v: 0.2, d: 2.4 });
+        for (var k = 1; k < beatsPerBar; k++) {
+          events.push({ t: b + k * q, f: hz(ch[1 + (k + 1) % 2]) * lift, v: 0.09, d: 1.2 });
+        }
+        b += beatsPerBar * q;
+      });
+      return Math.max(t, b);
+    }
+    function build() {
+      var HB = [['G4', .75], ['G4', .25],
+        ['A4', 1], ['G4', 1], ['C5', 1], ['B4', 2], ['G4', .75], ['G4', .25],
+        ['A4', 1], ['G4', 1], ['D5', 1], ['C5', 2], ['G4', .75], ['G4', .25],
+        ['G5', 1], ['E5', 1], ['C5', 1], ['B4', 1], ['A4', 1], ['F5', .75], ['F5', .25],
+        ['E5', 1], ['C5', 1], ['D5', 1], ['C5', 3]];
+      var l1 = [['C5', 1], ['C5', 1], ['G5', 1], ['G5', 1], ['A5', 1], ['A5', 1], ['G5', 2]];
+      var l2 = [['F5', 1], ['F5', 1], ['E5', 1], ['E5', 1], ['D5', 1], ['D5', 1], ['C5', 2]];
+      var l3 = [['G5', 1], ['G5', 1], ['F5', 1], ['F5', 1], ['E5', 1], ['E5', 1], ['D5', 2]];
+      var TW = [].concat(l1, l2, l3, l3, l1, l2);
+      var twB = ['C', 'F', 'F', 'G', 'C', 'G', 'C', 'G', 'C', 'F', 'F', 'G'];
+      events = [];
+      var end = song(HB, ['C', 'G', 'G', 'C', 'C', 'F', 'C', 'C'], 3, 1, 92, 0, 1);
+      end = song(TW, twB, 4, 0, 100, end + 1.6, 1);
+      events.sort(function (a, b) { return a.t - b.t; });
+      loopLen = end + 2.4;
+    }
+    function pluck(e, when) {
+      var g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.exponentialRampToValueAtTime(e.v, when + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + e.d);
+      g.connect(master);
+      [[1, 1], [2, 0.28], [3.01, 0.1], [4.2, 0.05]].forEach(function (p) {
+        var o = ctx.createOscillator(), pg = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.value = e.f * p[0];
+        pg.gain.value = p[1];
+        o.connect(pg); pg.connect(g);
+        o.start(when); o.stop(when + e.d + 0.05);
+      });
+    }
+    function tick() {
+      var ahead = ctx.currentTime + 0.5;
+      while (true) {
+        var e = events[idx], at = loopStart + e.t;
+        if (at < ctx.currentTime - 0.3) { idx++; if (idx >= events.length) { idx = 0; loopStart += loopLen; } continue; }
+        if (at > ahead) break;
+        if (at >= ctx.currentTime - 0.05) pluck(e, Math.max(at, ctx.currentTime));
+        idx++;
+        if (idx >= events.length) { idx = 0; loopStart += loopLen; }
+      }
+    }
+    function init() {
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = 0;
+      var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4200;
+      var dl = ctx.createDelay(); dl.delayTime.value = 0.27;
+      var fb = ctx.createGain(); fb.gain.value = 0.32;
+      var wet = ctx.createGain(); wet.gain.value = 0.28;
+      master.connect(lp); lp.connect(ctx.destination);
+      lp.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet); wet.connect(ctx.destination);
+      build();
+      loopStart = ctx.currentTime + 0.15;
+      timer = setInterval(tick, 120);
+      tick();
+    }
+    function fade(to, sec) {
+      var t = ctx.currentTime;
+      master.gain.cancelScheduledValues(t);
+      master.gain.setValueAtTime(master.gain.value, t);
+      master.gain.linearRampToValueAtTime(to, t + sec);
+    }
+    function play() {
+      userOff = false;
+      if (!ctx) init();
+      if (ctx.resume) ctx.resume();
+      fade(0.55, 1.2);
+      on = true; setPlaying(true);
+    }
+    function pause(byUser) {
+      if (!ctx) return;
+      if (byUser !== false) userOff = true;
+      on = false; setPlaying(false);
+      fade(0, 0.35);
+      setTimeout(function () { if (!on && ctx.suspend) ctx.suspend(); }, 400);
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (!ctx) return;
+      if (document.hidden) { if (on) pause(false); }
+      else if (!userOff && !on) play();
+    });
+    return { play: play, pause: pause, isOn: function () { return on === true; } };
+  })();
 
   function setPlaying(p) {
     cat.classList.toggle('is-playing', p);
@@ -386,7 +501,8 @@
   function closeCard() { card.classList.remove('is-open'); card.setAttribute('aria-hidden', 'true'); }
   function playMusic() {
     hideBubble();
-    if (mode === 'yt') {
+    if (mode === 'box') box.play();
+    else if (mode === 'yt') {
       openCard();
       if (ytReady) yt.playVideo(); else wantPlay = true;
     } else if (mode === 'audio' && audio) {
@@ -401,7 +517,8 @@
     }
   }
   function pauseMusic() {
-    if (mode === 'yt') {
+    if (mode === 'box') box.pause();
+    else if (mode === 'yt') {
       wantPlay = false;
       if (ytReady) yt.pauseVideo();
       closeCard();
@@ -410,11 +527,15 @@
       audio.pause();
     }
   }
-  function isOn() { return mode === 'yt' ? card.classList.contains('is-open') : (audio && !audio.paused); }
+  function isOn() {
+    if (mode === 'box') return box.isOn();
+    return mode === 'yt' ? card.classList.contains('is-open') : (audio && !audio.paused);
+  }
 
   if (mode) {
     tunes.hidden = false;
     $('#tunes-title').textContent = '♪ ' + (M.title || 'Nhạc nền');
+    if (mode === 'box') bubble.textContent = M.hint || 'Chạm vào mèo để tắt / bật nhạc nhé!';
     setTimeout(hideBubble, 9000);
     cat.addEventListener('click', function () { isOn() ? pauseMusic() : playMusic(); });
     $('#tunes-min').addEventListener('click', pauseMusic);
@@ -437,7 +558,7 @@
       var s = document.createElement('script');
       s.src = 'https://www.youtube.com/iframe_api';
       document.head.appendChild(s);
-    } else {
+    } else if (mode === 'audio') {
       audio = new Audio();
       audio.loop = true;
       audio.preload = 'auto';
@@ -473,8 +594,8 @@
     var r = e.currentTarget.getBoundingClientRect();
     heartBurst(r.left + r.width / 2, r.top + r.height / 2);
     // phát nhạc ngay trong lần chạm (trình duyệt điện thoại yêu cầu)
-    // mp3: phát ngay; MV YouTube: chỉ mở khi khách chạm mèo (không che màn hình)
-    if (mode === 'audio') playMusic();
+    // hộp nhạc / mp3: phát ngay; MV YouTube: chỉ mở khi khách chạm mèo
+    if (mode === 'audio' || mode === 'box') playMusic();
     else if (mode) { bubble.classList.remove('is-hidden'); setTimeout(hideBubble, 7000); }
     setTimeout(function () {
       intro.classList.add('is-leaving');
